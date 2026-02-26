@@ -1,0 +1,11 @@
+{
+    "mcpServers": {
+        "lfm25": {
+            "command": "/Users/ewanrichardson/Development/liquid ai reseatch/.venv/bin/python3",
+            "args": [
+                "/Users/ewanrichardson/Development/liquid ai reseatch/mcp_server.py"
+            ],
+            "env": {}
+        }
+    }
+}

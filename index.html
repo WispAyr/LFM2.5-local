@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LFM2.5 — On-Device AI Chat</title>
+    <meta name="description" content="Chat with Liquid AI's LFM2.5-1.2B running locally on your machine via MLX.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
+        rel="stylesheet">
+    <style>
+        /* ── Reset & Base ──────────────────────────── */
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        :root {
+            --bg-primary: #0a0a0f;
+            --bg-secondary: #12121a;
+            --bg-tertiary: #1a1a26;
+            --bg-elevated: #22222e;
+            --bg-user-msg: #1e3a5f;
+            --bg-ai-msg: #1a1a26;
+            --border: #2a2a3a;
+            --border-focus: #4a6cf7;
+            --text-primary: #e8e8f0;
+            --text-secondary: #9898b0;
+            --text-muted: #6868808f;
+            --accent: #4a6cf7;
+            --accent-glow: #4a6cf740;
+            --accent-secondary: #7c3aed;
+            --gradient-main: linear-gradient(135deg, #4a6cf7, #7c3aed);
+            --gradient-subtle: linear-gradient(135deg, #4a6cf720, #7c3aed20);
+            --success: #22c55e;
+            --warning: #f59e0b;
+            --error: #ef4444;
+            --radius-sm: 8px;
+            --radius-md: 12px;
+            --radius-lg: 16px;
+            --radius-xl: 20px;
+            --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+            --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.4);
+            --shadow-lg: 0 8px 40px rgba(0, 0, 0, 0.5);
+            --transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+        }
+
+        /* ── Sidebar ──────────────────────────────── */
+        .sidebar {
+            width: 280px;
+            min-width: 280px;
+            background: var(--bg-secondary);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            z-index: 10;
+        }
+
+        .sidebar-header {
+            padding: 24px 20px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .logo-area {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 6px;
+        }
+
+        .logo-icon {
+            width: 40px;
+            height: 40px;
+            background: var(--gradient-main);
+            border-radius: var(--radius-md);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            box-shadow: 0 0 20px var(--accent-glow);
+        }
+
+        .logo-text {
+            font-size: 18px;
+            font-weight: 700;
+            letter-spacing: -0.3px;
+        }
+
+        .logo-sub {
+            font-size: 11px;
+            color: var(--text-secondary);
+            font-weight: 400;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            margin-top: 2px;
+        }
+
+        /* ── Model Info ─────────────────────────────── */
+        .model-info {
+            padding: 20px;
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .info-section {
+            margin-bottom: 20px;
+        }
+
+        .info-section-title {
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1.2px;
+            color: var(--text-muted);
+            margin-bottom: 10px;
+        }
+
+        .info-card {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 14px;
+            margin-bottom: 8px;
+        }
+
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 6px 0;
+        }
+
+        .info-row:not(:last-child) {
+            border-bottom: 1px solid var(--border);
+        }
+
+        .info-label {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .info-value {
+            font-size: 12px;
+            font-weight: 600;
+            font-family: 'JetBrains Mono', monospace;
+            color: var(--text-primary);
+        }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .status-badge.connecting {
+            background: var(--warning);
+            color: #000;
+        }
+
+        .status-badge.connected {
+            background: var(--success);
+            color: #000;
+        }
+
+        .status-badge.error {
+            background: var(--error);
+            color: #fff;
+        }
+
+        .status-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: currentColor;
+            animation: pulse-dot 1.5s ease-in-out infinite;
+        }
+
+        @keyframes pulse-dot {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.4;
+            }
+        }
+
+        .arch-diagram {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            margin-top: 8px;
+        }
+
+        .arch-layer {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 4px 8px;
+            border-radius: 6px;
+            font-size: 10px;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 500;
+        }
+
+        .arch-layer.conv {
+            background: #1e3a5f40;
+            border: 1px solid #4a6cf730;
+            color: #7dabff;
+        }
+
+        .arch-layer.attn {
+            background: #3a1e5f40;
+            border: 1px solid #7c3aed30;
+            color: #b98aff;
+        }
+
+        .arch-count {
+            font-weight: 700;
+            min-width: 20px;
+        }
+
+        /* ── Sidebar Footer ──────────────────────── */
+        .sidebar-footer {
+            padding: 16px 20px;
+            border-top: 1px solid var(--border);
+        }
+
+        .sidebar-footer a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            font-size: 11px;
+            transition: color var(--transition);
+        }
+
+        .sidebar-footer a:hover {
+            color: var(--accent);
+        }
+
+        /* ── Main Chat Area ────────────────────────── */
+        .main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+
+        .chat-header {
+            padding: 16px 28px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: var(--bg-secondary);
+            backdrop-filter: blur(12px);
+        }
+
+        .chat-title {
+            font-size: 15px;
+            font-weight: 600;
+        }
+
+        .perf-stats {
+            display: flex;
+            gap: 16px;
+            align-items: center;
+        }
+
+        .perf-stat {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            color: var(--text-secondary);
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .perf-stat .label {
+            font-family: 'Inter', sans-serif;
+            font-weight: 500;
+        }
+
+        .perf-stat .value {
+            color: var(--accent);
+            font-weight: 600;
+        }
+
+        /* ── Messages ─────────────────────────────── */
+        .messages-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 24px 0;
+            scroll-behavior: smooth;
+        }
+
+        .messages-container::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .messages-container::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .messages-container::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+
+        .welcome-screen {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            text-align: center;
+            padding: 40px;
+            gap: 24px;
+        }
+
+        .welcome-icon {
+            width: 80px;
+            height: 80px;
+            background: var(--gradient-main);
+            border-radius: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 40px;
+            box-shadow: 0 0 60px var(--accent-glow), 0 0 120px var(--accent-glow);
+            animation: float 3s ease-in-out infinite;
+        }
+
+        @keyframes float {
+
+            0%,
+            100% {
+                transform: translateY(0);
+            }
+
+            50% {
+                transform: translateY(-8px);
+            }
+        }
+
+        .welcome-title {
+            font-size: 28px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+            background: var(--gradient-main);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .welcome-subtitle {
+            font-size: 14px;
+            color: var(--text-secondary);
+            max-width: 440px;
+            line-height: 1.6;
+        }
+
+        .quick-prompts {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            max-width: 520px;
+            width: 100%;
+            margin-top: 8px;
+        }
+
+        .quick-prompt {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 14px 16px;
+            cursor: pointer;
+            text-align: left;
+            color: var(--text-primary);
+            font-size: 13px;
+            font-family: inherit;
+            transition: all var(--transition);
+            line-height: 1.4;
+        }
+
+        .quick-prompt:hover {
+            border-color: var(--accent);
+            background: var(--gradient-subtle);
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-sm);
+        }
+
+        .quick-prompt .icon {
+            font-size: 16px;
+            margin-bottom: 6px;
+            display: block;
+        }
+
+        .message {
+            padding: 4px 28px;
+            margin-bottom: 4px;
+        }
+
+        .message-bubble {
+            max-width: 740px;
+            margin: 0 auto;
+            display: flex;
+            gap: 16px;
+            padding: 16px 20px;
+            border-radius: var(--radius-lg);
+            line-height: 1.7;
+            font-size: 14px;
+        }
+
+        .message.user .message-bubble {
+            background: var(--bg-user-msg);
+            border: 1px solid #2a5080;
+        }
+
+        .message.assistant .message-bubble {
+            background: var(--bg-ai-msg);
+            border: 1px solid var(--border);
+        }
+
+        .message-avatar {
+            width: 32px;
+            height: 32px;
+            min-width: 32px;
+            border-radius: var(--radius-sm);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            font-weight: 700;
+            margin-top: 2px;
+        }
+
+        .message.user .message-avatar {
+            background: linear-gradient(135deg, #2563eb, #3b82f6);
+        }
+
+        .message.assistant .message-avatar {
+            background: var(--gradient-main);
+            box-shadow: 0 0 12px var(--accent-glow);
+        }
+
+        .message-content {
+            flex: 1;
+            min-width: 0;
+            overflow-wrap: break-word;
+        }
+
+        .message-content p {
+            margin-bottom: 8px;
+        }
+
+        .message-content p:last-child {
+            margin-bottom: 0;
+        }
+
+        .message-content pre {
+            background: #0d0d15;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 12px 16px;
+            overflow-x: auto;
+            margin: 8px 0;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .message-content code {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12.5px;
+            background: #0d0d15;
+            padding: 2px 6px;
+            border-radius: 4px;
+            border: 1px solid var(--border);
+        }
+
+        .message-content pre code {
+            background: none;
+            border: none;
+            padding: 0;
+        }
+
+        .message-content ul,
+        .message-content ol {
+            padding-left: 20px;
+            margin: 8px 0;
+        }
+
+        .message-content li {
+            margin: 4px 0;
+        }
+
+        .message-content strong {
+            font-weight: 600;
+        }
+
+        .message-content h1,
+        .message-content h2,
+        .message-content h3 {
+            margin: 12px 0 8px;
+            font-weight: 600;
+        }
+
+        .message-content h1 {
+            font-size: 18px;
+        }
+
+        .message-content h2 {
+            font-size: 16px;
+        }
+
+        .message-content h3 {
+            font-size: 14px;
+        }
+
+        .message-meta {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-top: 8px;
+            font-family: 'JetBrains Mono', monospace;
+            display: flex;
+            gap: 12px;
+        }
+
+        /* ── Typing Indicator ──────────────────────── */
+        .typing-indicator {
+            display: flex;
+            gap: 4px;
+            padding: 4px 0;
+        }
+
+        .typing-indicator span {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--accent);
+            animation: typing 1.4s ease-in-out infinite;
+        }
+
+        .typing-indicator span:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+
+        .typing-indicator span:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+
+        @keyframes typing {
+
+            0%,
+            60%,
+            100% {
+                transform: translateY(0);
+                opacity: 0.4;
+            }
+
+            30% {
+                transform: translateY(-6px);
+                opacity: 1;
+            }
+        }
+
+        /* ── Input Area ────────────────────────────── */
+        .input-area {
+            padding: 16px 28px 24px;
+            border-top: 1px solid var(--border);
+            background: var(--bg-secondary);
+        }
+
+        .input-wrapper {
+            max-width: 740px;
+            margin: 0 auto;
+            position: relative;
+        }
+
+        .input-box {
+            display: flex;
+            align-items: flex-end;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            transition: all var(--transition);
+            padding: 4px;
+        }
+
+        .input-box:focus-within {
+            border-color: var(--border-focus);
+            box-shadow: 0 0 0 3px var(--accent-glow);
+        }
+
+        #chat-input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 14px;
+            padding: 12px 16px;
+            resize: none;
+            max-height: 160px;
+            min-height: 24px;
+            line-height: 1.5;
+        }
+
+        #chat-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .send-btn {
+            width: 40px;
+            height: 40px;
+            border-radius: var(--radius-md);
+            border: none;
+            background: var(--gradient-main);
+            color: #fff;
+            font-size: 18px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all var(--transition);
+            margin: 2px;
+        }
+
+        .send-btn:hover:not(:disabled) {
+            transform: scale(1.05);
+            box-shadow: 0 0 20px var(--accent-glow);
+        }
+
+        .send-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        .input-hint {
+            text-align: center;
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-top: 8px;
+        }
+
+        /* ── Settings Panel ────────────────────────── */
+        .settings-panel {
+            padding: 12px 20px;
+        }
+
+        .settings-title {
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1.2px;
+            color: var(--text-muted);
+            margin-bottom: 10px;
+        }
+
+        .slider-group {
+            margin-bottom: 12px;
+        }
+
+        .slider-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+
+        .slider-label {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .slider-value {
+            font-size: 12px;
+            font-family: 'JetBrains Mono', monospace;
+            color: var(--accent);
+            font-weight: 600;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            height: 4px;
+            -webkit-appearance: none;
+            background: var(--border);
+            border-radius: 2px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--accent);
+            cursor: pointer;
+            box-shadow: 0 0 8px var(--accent-glow);
+        }
+
+        .clear-btn {
+            width: 100%;
+            padding: 8px 12px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            color: var(--text-secondary);
+            font-family: inherit;
+            font-size: 12px;
+            cursor: pointer;
+            transition: all var(--transition);
+            margin-top: 4px;
+        }
+
+        .clear-btn:hover {
+            border-color: var(--error);
+            color: var(--error);
+        }
+
+        /* ── Responsive ────────────────────────────── */
+        @media (max-width: 768px) {
+            .sidebar {
+                display: none;
+            }
+
+            .message-bubble {
+                padding: 12px 14px;
+            }
+
+            .chat-header {
+                padding: 12px 16px;
+            }
+
+            .input-area {
+                padding: 12px 16px 16px;
+            }
+
+            .message {
+                padding: 4px 16px;
+            }
+
+            .quick-prompts {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- ── Sidebar ──────────────────────────────── -->
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <div class="logo-area">
+                <div class="logo-icon">⚡</div>
+                <div>
+                    <div class="logo-text">LFM2.5</div>
+                    <div class="logo-sub">On-Device AI</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="model-info">
+            <!-- Status -->
+            <div class="info-section">
+                <div class="info-section-title">Server Status</div>
+                <div class="info-card">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <span id="status-badge" class="status-badge connecting">
+                            <span class="status-dot"></span>
+                            <span id="status-text">Connecting…</span>
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Architecture -->
+            <div class="info-section">
+                <div class="info-section-title">Architecture</div>
+                <div class="info-card">
+                    <div class="arch-diagram">
+                        <div class="arch-layer conv">
+                            <span class="arch-count">10×</span>
+                            Gated Short Convolution
+                        </div>
+                        <div class="arch-layer attn">
+                            <span class="arch-count">6×</span>
+                            Grouped Query Attention
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Specs -->
+            <div class="info-section">
+                <div class="info-section-title">Specifications</div>
+                <div class="info-card">
+                    <div class="info-row">
+                        <span class="info-label">Parameters</span>
+                        <span class="info-value">1.17B</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Layers</span>
+                        <span class="info-value">16</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Context</span>
+                        <span class="info-value">32K tokens</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Vocab</span>
+                        <span class="info-value">65,536</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Training</span>
+                        <span class="info-value">28T tokens</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Quantization</span>
+                        <span class="info-value">8-bit (MLX)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Settings -->
+            <div class="info-section settings-panel" style="padding:0;">
+                <div class="info-section-title">Generation Settings</div>
+
+                <div class="slider-group">
+                    <div class="slider-header">
+                        <span class="slider-label">Temperature</span>
+                        <span class="slider-value" id="temp-val">0.1</span>
+                    </div>
+                    <input type="range" id="temperature" min="0" max="1.5" step="0.05" value="0.1">
+                </div>
+
+                <div class="slider-group">
+                    <div class="slider-header">
+                        <span class="slider-label">Max Tokens</span>
+                        <span class="slider-value" id="max-tokens-val">512</span>
+                    </div>
+                    <input type="range" id="max-tokens" min="64" max="2048" step="64" value="512">
+                </div>
+
+                <div class="slider-group">
+                    <div class="slider-header">
+                        <span class="slider-label">Repetition Penalty</span>
+                        <span class="slider-value" id="rep-val">1.05</span>
+                    </div>
+                    <input type="range" id="repetition-penalty" min="1.0" max="1.5" step="0.05" value="1.05">
+                </div>
+
+                <button class="clear-btn" onclick="clearChat()">🗑️ Clear Conversation</button>
+            </div>
+        </div>
+
+        <div class="sidebar-footer">
+            <a href="https://www.liquid.ai" target="_blank">liquid.ai</a> ·
+            <a href="https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct" target="_blank">HuggingFace</a> ·
+            <a href="https://arxiv.org/abs/2511.23404" target="_blank">Paper</a>
+        </div>
+    </aside>
+
+    <!-- ── Main Chat ──────────────────────────────── -->
+    <main class="main">
+        <header class="chat-header">
+            <span class="chat-title">LFM2.5-1.2B-Instruct</span>
+            <div class="perf-stats">
+                <div class="perf-stat" id="perf-speed" style="display:none;">
+                    <span class="label">Speed</span>
+                    <span class="value" id="speed-value">—</span>
+                    <span>tok/s</span>
+                </div>
+                <div class="perf-stat" id="perf-tokens" style="display:none;">
+                    <span class="label">Tokens</span>
+                    <span class="value" id="tokens-value">—</span>
+                </div>
+                <div class="perf-stat" id="perf-time" style="display:none;">
+                    <span class="label">Time</span>
+                    <span class="value" id="time-value">—</span>
+                    <span>s</span>
+                </div>
+            </div>
+        </header>
+
+        <div class="messages-container" id="messages-container">
+            <div class="welcome-screen" id="welcome-screen">
+                <div class="welcome-icon">⚡</div>
+                <h1 class="welcome-title">LFM2.5 On-Device AI</h1>
+                <p class="welcome-subtitle">
+                    Chat with Liquid AI's 1.2B parameter model running <strong>entirely on your machine</strong>.
+                    No cloud, no data leaves your device. Powered by a novel hybrid architecture — not a Transformer.
+                </p>
+                <div class="quick-prompts">
+                    <button class="quick-prompt" onclick="sendQuickPrompt(this)">
+                        <span class="icon">🧬</span>
+                        Explain how CRISPR gene editing works in simple terms
+                    </button>
+                    <button class="quick-prompt" onclick="sendQuickPrompt(this)">
+                        <span class="icon">⚙️</span>
+                        Compare LFM's hybrid architecture to a standard Transformer
+                    </button>
+                    <button class="quick-prompt" onclick="sendQuickPrompt(this)">
+                        <span class="icon">📝</span>
+                        Write a short poem about computation and nature
+                    </button>
+                    <button class="quick-prompt" onclick="sendQuickPrompt(this)">
+                        <span class="icon">🧮</span>
+                        If a rocket burns fuel at 200 kg/s and has 60,000 kg of fuel, how long until it runs out?
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="input-area">
+            <div class="input-wrapper">
+                <div class="input-box">
+                    <textarea id="chat-input" placeholder="Message LFM2.5…" rows="1" autofocus></textarea>
+                    <button class="send-btn" id="send-btn" onclick="sendMessage()" title="Send message">↑</button>
+                </div>
+                <div class="input-hint">LFM2.5-1.2B running locally via MLX · Enter to send · Shift+Enter for newline
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // ── State ──────────────────────────────────────
+        const API_BASE = 'http://localhost:8080/v1';
+        const MODEL = 'LiquidAI/LFM2.5-1.2B-Instruct-MLX-8bit';
+
+        let conversationHistory = [];
+        let isGenerating = false;
+        let abortController = null;
+
+        // ── DOM refs ───────────────────────────────────
+        const chatInput = document.getElementById('chat-input');
+        const sendBtn = document.getElementById('send-btn');
+        const messagesContainer = document.getElementById('messages-container');
+        const welcomeScreen = document.getElementById('welcome-screen');
+        const statusBadge = document.getElementById('status-badge');
+        const statusText = document.getElementById('status-text');
+
+        // ── Slider bindings ────────────────────────────
+        document.getElementById('temperature').addEventListener('input', e => {
+            document.getElementById('temp-val').textContent = parseFloat(e.target.value).toFixed(2);
+        });
+        document.getElementById('max-tokens').addEventListener('input', e => {
+            document.getElementById('max-tokens-val').textContent = e.target.value;
+        });
+        document.getElementById('repetition-penalty').addEventListener('input', e => {
+            document.getElementById('rep-val').textContent = parseFloat(e.target.value).toFixed(2);
+        });
+
+        // ── Auto-resize textarea ───────────────────────
+        chatInput.addEventListener('input', () => {
+            chatInput.style.height = 'auto';
+            chatInput.style.height = Math.min(chatInput.scrollHeight, 160) + 'px';
+        });
+
+        chatInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        // ── Server health check ────────────────────────
+        let healthCheckInterval = null;
+        async function checkServer() {
+            if (isGenerating) return; // Don't check while generating — MLX is single-threaded
+            try {
+                const res = await fetch(`${API_BASE}/models`, { method: 'GET' });
+                if (res.ok) {
+                    statusBadge.className = 'status-badge connected';
+                    statusText.textContent = 'Connected';
+                    return true;
+                }
+            } catch (e) { }
+            statusBadge.className = 'status-badge error';
+            statusText.textContent = 'Offline';
+            return false;
+        }
+
+        // Check on load, then every 10 seconds
+        checkServer();
+        healthCheckInterval = setInterval(checkServer, 10000);
+
+        // ── Markdown rendering (lightweight) ──────────
+        function renderMarkdown(text) {
+            let html = text
+                // Code blocks
+                .replace(/```(\w+)?\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>')
+                // Inline code
+                .replace(/`([^`]+)`/g, '<code>$1</code>')
+                // Bold
+                .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+                // Italic
+                .replace(/\*(.+?)\*/g, '<em>$1</em>')
+                // Headers
+                .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+                .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+                .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+                // Unordered lists
+                .replace(/^- (.+)$/gm, '<li>$1</li>')
+                // Ordered lists
+                .replace(/^\d+\. (.+)$/gm, '<li>$1</li>')
+                // Line breaks — convert double newlines to paragraphs
+                .replace(/\n\n/g, '</p><p>')
+                .replace(/\n/g, '<br>');
+
+            // Wrap consecutive <li> in <ul>
+            html = html.replace(/(<li>.*?<\/li>)(?:\s*<br>)*/gs, (match) => {
+                return '<ul>' + match.replace(/<br>/g, '') + '</ul>';
+            });
+
+            return '<p>' + html + '</p>';
+        }
+
+        // ── Add message to DOM ─────────────────────────
+        function addMessage(role, content, meta = null) {
+            if (welcomeScreen) welcomeScreen.style.display = 'none';
+
+            const msg = document.createElement('div');
+            msg.className = `message ${role}`;
+
+            const avatar = role === 'user' ? '👤' : '⚡';
+            const renderedContent = role === 'assistant' ? renderMarkdown(content) : `<p>${escapeHtml(content)}</p>`;
+
+            let metaHtml = '';
+            if (meta) {
+                metaHtml = `<div class="message-meta">`;
+                if (meta.tokens) metaHtml += `<span>${meta.tokens} tokens</span>`;
+                if (meta.speed) metaHtml += `<span>${meta.speed} tok/s</span>`;
+                if (meta.time) metaHtml += `<span>${meta.time}s</span>`;
+                metaHtml += `</div>`;
+            }
+
+            msg.innerHTML = `
+        <div class="message-bubble">
+            <div class="message-avatar">${avatar}</div>
+            <div class="message-content">${renderedContent}${metaHtml}</div>
+        </div>
+    `;
+
+            messagesContainer.appendChild(msg);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+            return msg;
+        }
+
+        function escapeHtml(text) {
+            const d = document.createElement('div');
+            d.textContent = text;
+            return d.innerHTML;
+        }
+
+        // ── Create streaming message ───────────────────
+        function createStreamingMessage() {
+            if (welcomeScreen) welcomeScreen.style.display = 'none';
+
+            const msg = document.createElement('div');
+            msg.className = 'message assistant';
+            msg.innerHTML = `
+        <div class="message-bubble">
+            <div class="message-avatar">⚡</div>
+            <div class="message-content">
+                <div class="typing-indicator"><span></span><span></span><span></span></div>
+            </div>
+        </div>
+    `;
+            messagesContainer.appendChild(msg);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+            return msg;
+        }
+
+        function updateStreamingMessage(msg, text, meta = null) {
+            const contentEl = msg.querySelector('.message-content');
+            let metaHtml = '';
+            if (meta) {
+                metaHtml = `<div class="message-meta">`;
+                if (meta.tokens) metaHtml += `<span>${meta.tokens} tokens</span>`;
+                if (meta.speed) metaHtml += `<span>${meta.speed} tok/s</span>`;
+                if (meta.time) metaHtml += `<span>${meta.time}s</span>`;
+                metaHtml += `</div>`;
+            }
+            contentEl.innerHTML = renderMarkdown(text) + metaHtml;
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        // ── Update perf stats in header ────────────────
+        function updatePerfStats(tokens, speed, time) {
+            document.getElementById('perf-speed').style.display = 'flex';
+            document.getElementById('perf-tokens').style.display = 'flex';
+            document.getElementById('perf-time').style.display = 'flex';
+            document.getElementById('speed-value').textContent = speed;
+            document.getElementById('tokens-value').textContent = tokens;
+            document.getElementById('time-value').textContent = time;
+        }
+
+        // ── Send message ───────────────────────────────
+        async function sendMessage() {
+            const text = chatInput.value.trim();
+            if (!text || isGenerating) return;
+
+            // Add user message
+            addMessage('user', text);
+            conversationHistory.push({ role: 'user', content: text });
+
+            // Clear input
+            chatInput.value = '';
+            chatInput.style.height = 'auto';
+
+            // Disable input
+            isGenerating = true;
+            sendBtn.disabled = true;
+
+            // Create streaming message
+            const streamMsg = createStreamingMessage();
+
+            const temperature = parseFloat(document.getElementById('temperature').value);
+            const maxTokens = parseInt(document.getElementById('max-tokens').value);
+            const repetitionPenalty = parseFloat(document.getElementById('repetition-penalty').value);
+
+            try {
+                abortController = new AbortController();
+
+                const startTime = performance.now();
+                let fullText = '';
+                let tokenCount = 0;
+
+                const response = await fetch(`${API_BASE}/chat/completions`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    signal: abortController.signal,
+                    body: JSON.stringify({
+                        model: MODEL,
+                        messages: conversationHistory,
+                        temperature,
+                        max_tokens: maxTokens,
+                        stream: true,
+                    }),
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Server error: ${response.status}`);
+                }
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n');
+                    buffer = lines.pop() || '';
+
+                    for (const line of lines) {
+                        if (!line.startsWith('data: ')) continue;
+                        const data = line.slice(6).trim();
+                        if (data === '[DONE]') continue;
+
+                        try {
+                            const parsed = JSON.parse(data);
+                            const delta = parsed.choices?.[0]?.delta?.content;
+                            if (delta) {
+                                fullText += delta;
+                                tokenCount++;
+
+                                const elapsed = (performance.now() - startTime) / 1000;
+                                const speed = (tokenCount / elapsed).toFixed(1);
+
+                                // Update every few tokens
+                                if (tokenCount % 3 === 0 || delta.includes('\n')) {
+                                    updateStreamingMessage(streamMsg, fullText);
+                                }
+                            }
+                        } catch (e) {
+                            // Skip unparseable chunks
+                        }
+                    }
+                }
+
+                const totalTime = ((performance.now() - startTime) / 1000).toFixed(1);
+                const finalSpeed = (tokenCount / parseFloat(totalTime)).toFixed(1);
+
+                // Final render with meta
+                updateStreamingMessage(streamMsg, fullText, {
+                    tokens: tokenCount,
+                    speed: finalSpeed,
+                    time: totalTime,
+                });
+
+                updatePerfStats(tokenCount, finalSpeed, totalTime);
+
+                conversationHistory.push({ role: 'assistant', content: fullText });
+
+            } catch (err) {
+                if (err.name === 'AbortError') {
+                    updateStreamingMessage(streamMsg, '*(Generation cancelled)*');
+                } else {
+                    updateStreamingMessage(streamMsg, `⚠️ **Error:** ${err.message}\n\nMake sure the MLX server is running:\n\`\`\`bash\n./start_server.sh\n\`\`\``);
+                }
+            } finally {
+                isGenerating = false;
+                sendBtn.disabled = false;
+                abortController = null;
+                chatInput.focus();
+            }
+        }
+
+        // ── Quick prompts ──────────────────────────────
+        function sendQuickPrompt(btn) {
+            // Get text content, skip the emoji icon span
+            const iconSpan = btn.querySelector('.icon');
+            let text = btn.textContent.trim();
+            if (iconSpan) {
+                text = text.replace(iconSpan.textContent, '').trim();
+            }
+            chatInput.value = text;
+            sendMessage();
+        }
+
+        // ── Clear chat ─────────────────────────────────
+        function clearChat() {
+            conversationHistory = [];
+            messagesContainer.innerHTML = '';
+
+            // Re-create welcome screen
+            messagesContainer.innerHTML = `
+        <div class="welcome-screen" id="welcome-screen">
+            <div class="welcome-icon">⚡</div>
+            <h1 class="welcome-title">LFM2.5 On-Device AI</h1>
+            <p class="welcome-subtitle">
+                Chat with Liquid AI's 1.2B parameter model running <strong>entirely on your machine</strong>.
+                No cloud, no data leaves your device. Powered by a novel hybrid architecture — not a Transformer.
+            </p>
+            <div class="quick-prompts">
+                <button class="quick-prompt" onclick="sendQuickPrompt(this)">
+                    <span class="icon">🧬</span>
+                    Explain how CRISPR gene editing works in simple terms
+                </button>
+                <button class="quick-prompt" onclick="sendQuickPrompt(this)">
+                    <span class="icon">⚙️</span>
+                    Compare LFM's hybrid architecture to a standard Transformer
+                </button>
+                <button class="quick-prompt" onclick="sendQuickPrompt(this)">
+                    <span class="icon">📝</span>
+                    Write a short poem about computation and nature
+                </button>
+                <button class="quick-prompt" onclick="sendQuickPrompt(this)">
+                    <span class="icon">🧮</span>
+                    If a rocket burns fuel at 200 kg/s and has 60,000 kg of fuel, how long until it runs out?
+                </button>
+            </div>
+        </div>
+    `;
+
+            // Reset perf stats
+            document.getElementById('perf-speed').style.display = 'none';
+            document.getElementById('perf-tokens').style.display = 'none';
+            document.getElementById('perf-time').style.display = 'none';
+        }
+    </script>
+
+</body>
+
+</html>
