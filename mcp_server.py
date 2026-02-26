@@ -14,16 +14,16 @@ Usage:
 
 Prerequisites:
     MLX server must be running:
-    python3 -m mlx_lm.server --model LiquidAI/LFM2.5-1.2B-Instruct-MLX-8bit --port 8080
+    mlx_lm server --model LiquidAI/LFM2.5-1.2B-Instruct-MLX-8bit --port 8080
 """
 
 from fastmcp import FastMCP
 import httpx
 import json
+import asyncio
 import os
 
 # ── Config ────────────────────────────────────────────────────────
-# Auto-detect: use cluster LB if available, otherwise direct MLX
 MLX_BASE = os.environ.get("LFM25_API", "http://localhost:8080/v1")
 CLUSTER_URL = os.environ.get("LFM25_CLUSTER", "http://localhost:5200")
 MODEL = "LiquidAI/LFM2.5-1.2B-Instruct-MLX-8bit"
@@ -37,6 +37,15 @@ mcp = FastMCP(
     ),
 )
 
+# ── Shared HTTP client (connection pooling) ───────────────────────
+_client: httpx.AsyncClient | None = None
+
+async def _get_client() -> httpx.AsyncClient:
+    global _client
+    if _client is None or _client.is_closed:
+        _client = httpx.AsyncClient(timeout=120)
+    return _client
+
 
 # ── Helper ────────────────────────────────────────────────────────
 async def _complete(
@@ -44,23 +53,37 @@ async def _complete(
     temperature: float = 0.1,
     max_tokens: int = 512,
 ) -> dict:
-    """Send a chat completion request to the MLX server."""
-    async with httpx.AsyncClient(timeout=120) as client:
-        resp = await client.post(
-            f"{MLX_BASE}/chat/completions",
-            json={
-                "model": MODEL,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-                "stream": False,
-            },
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        content = data["choices"][0]["message"]["content"]
-        usage = data.get("usage", {})
-        return {"content": content, "usage": usage}
+    """Send a chat completion request to the MLX server with retry logic."""
+    client = await _get_client()
+    last_exc = None
+    for attempt in range(3):  # initial + 2 retries
+        try:
+            resp = await client.post(
+                f"{MLX_BASE}/chat/completions",
+                json={
+                    "model": MODEL,
+                    "messages": messages,
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                    "stream": False,
+                },
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            content = data["choices"][0]["message"]["content"]
+            usage = data.get("usage", {})
+            return {"content": content, "usage": usage}
+        except (httpx.ConnectError, httpx.ReadError, httpx.WriteError, httpx.PoolTimeout) as e:
+            last_exc = e
+            if attempt < 2:
+                await asyncio.sleep(0.5)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code >= 500 and attempt < 2:
+                last_exc = e
+                await asyncio.sleep(0.5)
+            else:
+                raise
+    raise last_exc
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -70,22 +93,50 @@ async def _complete(
 @mcp.tool
 async def chat(
     message: str,
+    system_prompt: str = "",
     temperature: float = 0.1,
     max_tokens: int = 512,
 ) -> str:
     """
     Send a message to LFM2.5 and get a response.
 
-    Use this for general-purpose questions, reasoning, writing,
-    brainstorming, or any task you'd ask a language model.
-
     Args:
         message: The message or question to send.
+        system_prompt: Optional system prompt to set context/persona.
         temperature: Creativity level (0.0 = deterministic, 1.0 = creative). Default 0.1.
         max_tokens: Maximum response length in tokens. Default 512.
     """
+    messages = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+    messages.append({"role": "user", "content": message})
     result = await _complete(
-        messages=[{"role": "user", "content": message}],
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
+    return result["content"]
+
+
+@mcp.tool
+async def chat_multi(
+    messages: str,
+    temperature: float = 0.1,
+    max_tokens: int = 512,
+) -> str:
+    """
+    Send a multi-turn conversation to LFM2.5 and get a response.
+
+    Args:
+        messages: JSON array of message objects, e.g. [{"role":"system","content":"You are helpful"},{"role":"user","content":"Hi"}]
+        temperature: Creativity level (0.0 = deterministic, 1.0 = creative). Default 0.1.
+        max_tokens: Maximum response length in tokens. Default 512.
+    """
+    parsed = json.loads(messages)
+    if not isinstance(parsed, list):
+        raise ValueError("messages must be a JSON array")
+    result = await _complete(
+        messages=parsed,
         temperature=temperature,
         max_tokens=max_tokens,
     )
@@ -120,9 +171,6 @@ async def summarize(text: str, max_length: int = 100) -> str:
 async def analyze_code(code: str, language: str = "python") -> str:
     """
     Analyze, review, or explain a code snippet using LFM2.5.
-
-    Returns a brief analysis covering: purpose, potential issues,
-    and suggestions for improvement.
 
     Args:
         code: The code snippet to analyze.
@@ -214,25 +262,25 @@ async def model_info() -> str:
 async def server_status() -> str:
     """Check if the MLX server is running and responsive."""
     try:
-        async with httpx.AsyncClient(timeout=5) as client:
-            resp = await client.get(f"{MLX_BASE}/models")
-            if resp.status_code == 200:
-                models = resp.json()
-                return json.dumps(
-                    {
-                        "status": "online",
-                        "endpoint": MLX_BASE,
-                        "models": [m["id"] for m in models.get("data", [])],
-                    },
-                    indent=2,
-                )
-    except Exception as e:
+        client = await _get_client()
+        resp = await client.get(f"{MLX_BASE}/models", timeout=5)
+        if resp.status_code == 200:
+            models = resp.json()
+            return json.dumps(
+                {
+                    "status": "online",
+                    "endpoint": MLX_BASE,
+                    "models": [m["id"] for m in models.get("data", [])],
+                },
+                indent=2,
+            )
+    except Exception:
         pass
     return json.dumps(
         {
             "status": "offline",
             "endpoint": MLX_BASE,
-            "error": "MLX server not reachable. Start it with: python3 -m mlx_lm.server --model LiquidAI/LFM2.5-1.2B-Instruct-MLX-8bit --port 8080",
+            "error": "MLX server not reachable. Start it with: mlx_lm server --model LiquidAI/LFM2.5-1.2B-Instruct-MLX-8bit --port 8080",
         },
         indent=2,
     )
@@ -242,10 +290,10 @@ async def server_status() -> str:
 async def cluster_status() -> str:
     """Check the status of the multi-Mac cluster load balancer."""
     try:
-        async with httpx.AsyncClient(timeout=5) as client:
-            resp = await client.get(f"{CLUSTER_URL}/cluster/status")
-            if resp.status_code == 200:
-                return resp.text
+        client = await _get_client()
+        resp = await client.get(f"{CLUSTER_URL}/cluster/status", timeout=5)
+        if resp.status_code == 200:
+            return resp.text
     except Exception:
         pass
     return json.dumps(
@@ -263,13 +311,7 @@ async def cluster_status() -> str:
 
 @mcp.prompt
 def code_review(code: str, language: str = "python") -> str:
-    """
-    Generate a structured code review prompt for LFM2.5.
-
-    Args:
-        code: The code to review.
-        language: The programming language.
-    """
+    """Generate a structured code review prompt for LFM2.5."""
     return (
         f"Perform a thorough code review of this {language} code. "
         f"Structure your response as:\n\n"
@@ -283,12 +325,7 @@ def code_review(code: str, language: str = "python") -> str:
 
 @mcp.prompt
 def explain_concept(concept: str) -> str:
-    """
-    Generate an ELI5-style explanation prompt.
-
-    Args:
-        concept: The concept to explain.
-    """
+    """Generate an ELI5-style explanation prompt."""
     return (
         f'Explain "{concept}" in simple terms that a 10-year-old would understand. '
         f"Use analogies and examples. Keep it under 200 words."

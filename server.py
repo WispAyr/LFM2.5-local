@@ -14,6 +14,7 @@ import http.client
 import socketserver
 import os
 import json
+import signal
 import threading
 
 STATIC_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -138,8 +139,16 @@ if __name__ == "__main__":
     print()
 
     server = ThreadingHTTPServer(("0.0.0.0", PORT), ProxyHandler)
+
+    def _shutdown(signum, frame):
+        print(f"\n🛑 Received signal {signum}, shutting down...")
+        server.shutdown()
+
+    signal.signal(signal.SIGTERM, _shutdown)
+    signal.signal(signal.SIGINT, _shutdown)
+
     try:
         server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nStopped.")
+    finally:
+        print("Stopped.")
         server.server_close()

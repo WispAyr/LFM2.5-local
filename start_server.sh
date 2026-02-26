@@ -36,7 +36,7 @@ case "${1:-}" in
         echo "  ./start_server.sh --cluster   Full stack + cluster LB (ports $PORT, $CLUSTER_PORT, $MCP_PORT, $WEB_PORT)"
         echo ""
         echo "Multi-Mac cluster:"
-        echo "  1. Run on each Mac:  python3 -m mlx_lm.server --model $MODEL --port 8080 --host 0.0.0.0"
+        echo "  1. Run on each Mac:  python3 -m mlx_lm server --model $MODEL --port 8080 --host 0.0.0.0"
         echo "  2. Edit cluster_config.json with each Mac's IP"
         echo "  3. Run on primary:   ./start_server.sh --cluster"
         echo ""
@@ -53,7 +53,7 @@ case "${1:-}" in
         echo ""
 
         # Start MLX server in background
-        python3 -m mlx_lm.server --model "$MODEL" --port $PORT &
+        python3 -m mlx_lm server --model "$MODEL" --port $PORT &
 
         # Wait for MLX to be ready
         echo "  ⏳ Waiting for MLX server..."
@@ -87,7 +87,7 @@ case "${1:-}" in
         echo ""
 
         # Start MLX server in background
-        python3 -m mlx_lm.server --model "$MODEL" --port $PORT &
+        python3 -m mlx_lm server --model "$MODEL" --port $PORT &
 
         # Wait for MLX to be ready
         echo "  ⏳ Waiting for MLX server..."
@@ -128,7 +128,7 @@ case "${1:-}" in
         echo ""
 
         # Start local MLX server
-        python3 -m mlx_lm.server --model "$MODEL" --port $PORT &
+        python3 -m mlx_lm server --model "$MODEL" --port $PORT &
 
         # Wait for local MLX to be ready
         echo "  ⏳ Waiting for local MLX server..."
@@ -171,7 +171,7 @@ case "${1:-}" in
         echo "   Once loaded, open: http://localhost:$PORT"
         echo "   Press Ctrl+C to stop"
         echo ""
-        python3 -m mlx_lm.server --model "$MODEL" --port $PORT
+        python3 -m mlx_lm server --model "$MODEL" --port $PORT
         ;;
 esac
 

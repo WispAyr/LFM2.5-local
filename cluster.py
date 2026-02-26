@@ -51,6 +51,7 @@ class Node:
     active_requests: int = 0
     total_requests: int = 0
     total_tokens: int = 0
+    total_generation_time: float = 0.0
     avg_tok_s: float = 0.0
     last_check: float = 0.0
     last_error: str = ""
@@ -73,6 +74,7 @@ class Node:
             "active_requests": self.active_requests,
             "total_requests": self.total_requests,
             "total_tokens": self.total_tokens,
+            "total_generation_time": round(self.total_generation_time, 2),
             "avg_tok_s": round(self.avg_tok_s, 1),
             "last_error": self.last_error,
         }
@@ -240,7 +242,7 @@ class ClusterApp:
                 if is_streaming:
                     return await self._stream_response(resp, request, node)
                 else:
-                    return await self._buffer_response(resp, node)
+                    return await self._buffer_response(resp, node, start_time)
         except ClientError as e:
             node.last_error = str(e)
             log.error(f"Proxy error to {node.name}: {e}")
@@ -267,6 +269,7 @@ class ClusterApp:
         await stream.prepare(request)
 
         token_count = 0
+        stream_start = time.time()
         async for chunk in resp.content.iter_any():
             await stream.write(chunk)
             # Count tokens from SSE data
@@ -280,18 +283,34 @@ class ClusterApp:
                     except (json.JSONDecodeError, KeyError):
                         pass
 
+        elapsed = time.time() - stream_start
         node.total_tokens += token_count
-        if node.total_requests > 0 and node.total_tokens > 0:
-            elapsed = time.time() - (node.last_check or time.time())
-            if elapsed > 0:
-                node.avg_tok_s = node.total_tokens / max(1, node.total_requests)
+        if elapsed > 0:
+            node.total_generation_time += elapsed
+        if node.total_generation_time > 0:
+            node.avg_tok_s = node.total_tokens / node.total_generation_time
 
         await stream.write_eof()
         return stream
 
-    async def _buffer_response(self, resp, node: Node) -> web.Response:
-        """Buffer and return non-streaming response."""
+    async def _buffer_response(self, resp, node: Node, start_time: float) -> web.Response:
+        """Buffer and return non-streaming response, tracking token stats."""
         body = await resp.read()
+        elapsed = time.time() - start_time
+
+        # Parse usage for token tracking
+        try:
+            data = json.loads(body)
+            completion_tokens = data.get("usage", {}).get("completion_tokens", 0)
+            if completion_tokens > 0:
+                node.total_tokens += completion_tokens
+                if elapsed > 0:
+                    node.total_generation_time += elapsed
+                if node.total_generation_time > 0:
+                    node.avg_tok_s = node.total_tokens / node.total_generation_time
+        except (json.JSONDecodeError, KeyError):
+            pass
+
         headers = {
             "Access-Control-Allow-Origin": "*",
             "X-Cluster-Node": node.name,

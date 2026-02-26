@@ -1,28 +1,7 @@
 {
     "nodes": [
-        {
-            "name": "Mac-1",
-            "host": "127.0.0.1",
-            "port": 8080,
-            "weight": 1
-        },
-        {
-            "name": "Mac-2",
-            "host": "127.0.0.1",
-            "port": 8081,
-            "weight": 1
-        },
-        {
-            "name": "Mac-3",
-            "host": "127.0.0.1",
-            "port": 8082,
-            "weight": 1
-        },
-        {
-            "name": "Mac-4",
-            "host": "127.0.0.1",
-            "port": 8083,
-            "weight": 1
-        }
+        {"name": "PU2", "host": "127.0.0.1", "port": 8080, "weight": 1},
+        {"name": "Charlie", "host": "10.10.10.184", "port": 8080, "weight": 1},
+        {"name": "Delta", "host": "10.10.10.238", "port": 8080, "weight": 1}
     ]
 }
