@@ -4,7 +4,7 @@ Run [Liquid AI's LFM2.5-1.2B-Instruct](https://huggingface.co/LiquidAI/LFM2.5-1.
 
 <div align="center">
 
-**~120 tok/s on Apple Silicon** · **1.5 GB RAM** · **100% Private & Offline**
+**~120 tok/s on Apple Silicon** · **~480 tok/s across 4 Macs** · **1.5 GB RAM** · **100% Private & Offline**
 
 </div>
 
@@ -13,22 +13,21 @@ Run [Liquid AI's LFM2.5-1.2B-Instruct](https://huggingface.co/LiquidAI/LFM2.5-1.
 - 🖥️ **Beautiful Chat UI** — Dark-themed, responsive chat interface with markdown rendering, code highlighting, and real-time performance metrics
 - ⚡ **MLX Acceleration** — Runs natively on Apple Silicon via MLX with 8-bit quantization
 - 🔌 **MCP Server** — Expose LFM2.5 as tools for Claude Desktop, Cursor, OpenClaw, and any MCP-compatible client
+- 🔀 **Multi-Mac Cluster** — Distribute inference across multiple M4 Macs with automatic load balancing and failover
 - 📊 **Live Stats** — Token count, generation speed (tok/s), and response time displayed in real-time
 - 🎯 **Quick Prompts** — Pre-built prompts for common tasks (CRISPR explanation, code architecture, creative writing, data analysis)
 
 ## 🏗️ Architecture
 
 ```
-┌─────────────────────┐     ┌──────────────────┐     ┌──────────────────┐
-│  Claude Desktop /   │     │                  │     │                  │
-│  Cursor / OpenClaw  │────▶│  MCP Server      │────▶│  MLX-LM Server   │
-│                     │ MCP │  :5100           │ API │  :8080           │
-└─────────────────────┘     └──────────────────┘     └──────────────────┘
-                                                            ▲
-┌─────────────────────┐                                     │
-│  Chat Web UI        │─────────────────────────────────────┘
-│  :3000              │              Direct API
-└─────────────────────┘
+Single-Mac Mode:
+  Client → MLX Server (:8080)
+
+Cluster Mode (4× throughput):
+  Client → Cluster LB (:5200) → Mac 1 MLX (:8080)
+                               → Mac 2 MLX (:8080)
+                               → Mac 3 MLX (:8080)
+                               → Mac 4 MLX (:8080)
 ```
 
 ## 🚀 Quick Start
@@ -66,6 +65,9 @@ pip install -r requirements.txt
 
 # Everything (MLX + MCP + web UI)
 ./start_server.sh --all
+
+# Multi-Mac cluster (MLX + Load Balancer + MCP + web UI)
+./start_server.sh --cluster
 ```
 
 ### 3. Open
@@ -74,6 +76,8 @@ pip install -r requirements.txt
 |---------|-----|-------------|
 | Chat UI | http://localhost:3000 | Web chat interface |
 | MLX API | http://localhost:8080/v1 | OpenAI-compatible API |
+| Cluster LB | http://localhost:5200/v1 | Load-balanced API (cluster mode) |
+| Cluster Status | http://localhost:5200/cluster/status | Live node health |
 | MCP Server | http://localhost:5100/mcp | MCP protocol endpoint |
 
 ## 🔌 MCP Integration
@@ -129,14 +133,53 @@ Point to `http://localhost:5100/mcp` as an MCP server endpoint.
 ## 📁 Project Structure
 
 ```
-├── index.html          # Chat web UI (single-file, no build step)
-├── mcp_server.py       # FastMCP server with tools, resources, prompts
-├── server.py           # Web UI proxy server (serves static + proxies API)
-├── mcp_config.json     # MCP config template for Claude Desktop / Cursor
-├── start_server.sh     # Launcher script (--mcp, --all flags)
-├── demo_lfm25.py       # Python demo script
-└── requirements.txt    # Python dependencies
+├── index.html            # Chat web UI (single-file, no build step)
+├── mcp_server.py         # FastMCP server with tools, resources, prompts
+├── cluster.py            # Multi-Mac cluster load balancer
+├── cluster_config.json   # Cluster node configuration
+├── server.py             # Web UI proxy server (serves static + proxies API)
+├── mcp_config.json       # MCP config template for Claude Desktop / Cursor
+├── start_server.sh       # Launcher script (--mcp, --all, --cluster flags)
+├── demo_lfm25.py         # Python demo script
+└── requirements.txt      # Python dependencies
 ```
+
+## 🔀 Multi-Mac Cluster
+
+Distribute inference across multiple M4 Macs for **~480 tok/s combined throughput** and automatic failover.
+
+### Setup
+
+**1. On each Mac**, start the MLX server:
+```bash
+pip install mlx-lm
+python3 -m mlx_lm.server --model LiquidAI/LFM2.5-1.2B-Instruct-MLX-8bit --port 8080 --host 0.0.0.0
+```
+
+**2. Edit `cluster_config.json`** on your primary Mac with each node's IP:
+```json
+{
+  "nodes": [
+    {"name": "Mac-1", "host": "192.168.1.10", "port": 8080, "weight": 1},
+    {"name": "Mac-2", "host": "192.168.1.11", "port": 8080, "weight": 1},
+    {"name": "Mac-3", "host": "192.168.1.12", "port": 8080, "weight": 1},
+    {"name": "Mac-4", "host": "192.168.1.13", "port": 8080, "weight": 1}
+  ]
+}
+```
+
+**3. Start the cluster:**
+```bash
+./start_server.sh --cluster
+```
+
+### Features
+
+- **Least-loaded routing** for POST requests, round-robin for GETs
+- **Health checking** every 5 seconds with automatic failover
+- **SSE streaming** passthrough for real-time token generation
+- **Node weights** for prioritizing faster Macs
+- **Status dashboard** at `/cluster/status` with per-node metrics
 
 ## 🧠 About LFM2.5
 

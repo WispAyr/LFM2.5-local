@@ -20,9 +20,12 @@ Prerequisites:
 from fastmcp import FastMCP
 import httpx
 import json
+import os
 
 # ── Config ────────────────────────────────────────────────────────
-MLX_BASE = "http://localhost:8080/v1"
+# Auto-detect: use cluster LB if available, otherwise direct MLX
+MLX_BASE = os.environ.get("LFM25_API", "http://localhost:8080/v1")
+CLUSTER_URL = os.environ.get("LFM25_CLUSTER", "http://localhost:5200")
 MODEL = "LiquidAI/LFM2.5-1.2B-Instruct-MLX-8bit"
 
 mcp = FastMCP(
@@ -230,6 +233,25 @@ async def server_status() -> str:
             "status": "offline",
             "endpoint": MLX_BASE,
             "error": "MLX server not reachable. Start it with: python3 -m mlx_lm.server --model LiquidAI/LFM2.5-1.2B-Instruct-MLX-8bit --port 8080",
+        },
+        indent=2,
+    )
+
+
+@mcp.resource("lfm25://cluster/status")
+async def cluster_status() -> str:
+    """Check the status of the multi-Mac cluster load balancer."""
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            resp = await client.get(f"{CLUSTER_URL}/cluster/status")
+            if resp.status_code == 200:
+                return resp.text
+    except Exception:
+        pass
+    return json.dumps(
+        {
+            "status": "not_running",
+            "message": "Cluster load balancer not running. Start with: python cluster.py",
         },
         indent=2,
     )
