@@ -1,10 +1,11 @@
 #!/bin/bash
-# Start LFM2.5 MLX server + optional MCP server, web UI, and cluster
+# Start LFM2.5 MLX server + optional MCP server, web UI, cluster, or mesh
 #
 # Usage:
 #   ./start_server.sh             Start MLX server only
 #   ./start_server.sh --mcp       Start MLX server + MCP server (HTTP on port 5100)
 #   ./start_server.sh --all       Start MLX + MCP + web UI proxy
+#   ./start_server.sh --mesh      Start MLX + Mesh Agent (auto-discovery) + Dashboard + MCP
 #   ./start_server.sh --cluster   Start MLX + Cluster LB + MCP + web UI (full stack)
 #   ./start_server.sh --help      Show usage
 
@@ -33,6 +34,7 @@ case "${1:-}" in
         echo "  ./start_server.sh             MLX server only (port $PORT)"
         echo "  ./start_server.sh --mcp       MLX + MCP server (ports $PORT, $MCP_PORT)"
         echo "  ./start_server.sh --all       MLX + MCP + Web UI (ports $PORT, $MCP_PORT, $WEB_PORT)"
+        echo "  ./start_server.sh --mesh      MLX + Mesh Agent + Dashboard + MCP (auto-discovery)"
         echo "  ./start_server.sh --cluster   Full stack + cluster LB (ports $PORT, $CLUSTER_PORT, $MCP_PORT, $WEB_PORT)"
         echo ""
         echo "Multi-Mac cluster:"
@@ -111,6 +113,54 @@ case "${1:-}" in
         echo "  Ready!"
         echo "  ➜  Chat UI:  http://localhost:$WEB_PORT"
         echo "  ➜  MCP:      http://localhost:$MCP_PORT"
+        echo "  Press Ctrl+C to stop all servers"
+        echo ""
+        wait
+        ;;
+    --mesh)
+        MESH_PORT=5200
+        MCP_MESH_PORT=5300
+        echo "============================================================"
+        echo "  LFM2.5 · Distributed Mesh (Auto-Discovery)"
+        echo "============================================================"
+        echo ""
+        echo "  ⚡ Local MLX:     http://localhost:$PORT"
+        echo "  🌐 Mesh Agent:    http://localhost:$MESH_PORT"
+        echo "  📊 Dashboard:     http://localhost:$MESH_PORT/mesh/dashboard"
+        echo "  🔌 MCP Mesh:      http://localhost:$MCP_MESH_PORT"
+        echo "  📦 Model:         $MODEL"
+        echo ""
+
+        # Start local MLX server
+        python3 -m mlx_lm server --model "$MODEL" --port $PORT &
+
+        # Wait for MLX
+        echo "  ⏳ Waiting for local MLX server..."
+        for i in $(seq 1 30); do
+            if curl -s http://localhost:$PORT/v1/models > /dev/null 2>&1; then
+                echo "  ✅ MLX server ready!"
+                break
+            fi
+            sleep 1
+        done
+
+        # Start mesh node agent (mDNS discovery + orchestrator + dashboard)
+        echo "  🔀 Starting mesh agent..."
+        "$VENV/python3" -m mesh --mlx-port $PORT --mesh-port $MESH_PORT &
+        sleep 2
+
+        # Start MCP mesh control plane
+        echo "  🔌 Starting MCP mesh server..."
+        LFM25_MESH_URL="http://localhost:$MESH_PORT" \
+            "$VENV/fastmcp" run "$DIR/mesh/mcp_mesh.py:mcp" --transport http --port $MCP_MESH_PORT &
+
+        echo ""
+        echo "  Ready! This node will auto-discover other Macs on the LAN."
+        echo "  Run './start_server.sh --mesh' on other Macs to join the mesh."
+        echo ""
+        echo "  ➜  Dashboard:  http://localhost:$MESH_PORT/mesh/dashboard"
+        echo "  ➜  Mesh API:   http://localhost:$MESH_PORT/mesh/status"
+        echo "  ➜  MCP:        http://localhost:$MCP_MESH_PORT"
         echo "  Press Ctrl+C to stop all servers"
         echo ""
         wait

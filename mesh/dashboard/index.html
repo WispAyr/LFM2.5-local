@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LFM2.5 Mesh Dashboard</title>
+    <style>
+        :root {
+            --bg-primary: #0a0e1a;
+            --bg-secondary: #111827;
+            --bg-card: #1a2035;
+            --bg-card-hover: #1f2a42;
+            --border: #2d3a55;
+            --text-primary: #e2e8f0;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --accent: #3b82f6;
+            --accent-glow: rgba(59, 130, 246, 0.3);
+            --green: #22c55e;
+            --green-glow: rgba(34, 197, 94, 0.2);
+            --red: #ef4444;
+            --yellow: #eab308;
+            --purple: #a855f7;
+            --orange: #f97316;
+            --cyan: #06b6d4;
+            --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            --mono: 'JetBrains Mono', 'SF Mono', monospace;
+        }
+
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: var(--font);
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ── Header ──────────────────────────────── */
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 16px 24px;
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            backdrop-filter: blur(20px);
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo {
+            font-size: 20px;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent), var(--purple));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .cluster-badge {
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+
+        .cluster-badge.healthy {
+            background: var(--green-glow);
+            color: var(--green);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+        }
+
+        .cluster-badge.degraded {
+            background: rgba(234, 179, 8, 0.15);
+            color: var(--yellow);
+            border: 1px solid rgba(234, 179, 8, 0.3);
+        }
+
+        .cluster-badge.offline {
+            background: rgba(239, 68, 68, 0.15);
+            color: var(--red);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+
+        .header-stats {
+            display: flex;
+            gap: 24px;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .header-stat {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .header-stat .value {
+            font-family: var(--mono);
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        /* ── Grid Layout ─────────────────────────── */
+        .dashboard {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: auto auto auto;
+            gap: 16px;
+            padding: 20px 24px;
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+
+        /* ── Cards ───────────────────────────────── */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            overflow: hidden;
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 18px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .card-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .card-body {
+            padding: 16px 18px;
+        }
+
+        .nodes-grid {
+            grid-column: 1 / -1;
+        }
+
+        .tasks-panel {
+            grid-column: 1 / -1;
+        }
+
+        /* ── Node Cards ──────────────────────────── */
+        .nodes-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 12px;
+        }
+
+        .node-card {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 16px;
+            transition: all 0.2s;
+            position: relative;
+        }
+
+        .node-card:hover {
+            border-color: var(--accent);
+            background: var(--bg-card-hover);
+        }
+
+        .node-card.unhealthy {
+            border-color: rgba(239, 68, 68, 0.4);
+            opacity: 0.7;
+        }
+
+        .node-card.controller {
+            border-color: rgba(168, 85, 247, 0.5);
+            box-shadow: 0 0 20px rgba(168, 85, 247, 0.1);
+        }
+
+        .node-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+        }
+
+        .node-name {
+            font-size: 15px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .node-status {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+
+        .node-status.healthy {
+            background: var(--green);
+            box-shadow: 0 0 8px var(--green);
+        }
+
+        .node-status.unhealthy {
+            background: var(--red);
+            box-shadow: 0 0 8px var(--red);
+        }
+
+        .node-id {
+            font-family: var(--mono);
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .node-stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .node-stat {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .node-stat-label {
+            font-size: 11px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .node-stat-value {
+            font-family: var(--mono);
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .crown {
+            font-size: 14px;
+        }
+
+        /* ── Progress Bars ────────────────────────── */
+        .progress-bar {
+            width: 100%;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 2px;
+            overflow: hidden;
+            margin-top: 4px;
+        }
+
+        .progress-fill {
+            height: 100%;
+            border-radius: 2px;
+            transition: width 0.5s ease;
+        }
+
+        .progress-fill.cpu {
+            background: linear-gradient(90deg, var(--green), var(--yellow));
+        }
+
+        .progress-fill.memory {
+            background: linear-gradient(90deg, var(--accent), var(--purple));
+        }
+
+        /* ── Priority Lanes ──────────────────────── */
+        .priority-lanes {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 12px;
+        }
+
+        .lane {
+            background: var(--bg-secondary);
+            border-radius: 8px;
+            padding: 12px;
+            border: 1px solid var(--border);
+        }
+
+        .lane-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 10px;
+        }
+
+        .lane-title {
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .lane-count {
+            font-family: var(--mono);
+            font-size: 12px;
+            padding: 2px 8px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .lane.critical .lane-title {
+            color: var(--red);
+        }
+
+        .lane.normal .lane-title {
+            color: var(--accent);
+        }
+
+        .lane.background .lane-title {
+            color: var(--text-muted);
+        }
+
+        /* ── Task Items ──────────────────────────── */
+        .task-item {
+            padding: 8px 10px;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 6px;
+            margin-bottom: 6px;
+            font-size: 12px;
+            border-left: 3px solid;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .task-item.critical {
+            border-color: var(--red);
+        }
+
+        .task-item.normal {
+            border-color: var(--accent);
+        }
+
+        .task-item.background {
+            border-color: var(--text-muted);
+        }
+
+        .task-id {
+            font-family: var(--mono);
+            color: var(--text-secondary);
+        }
+
+        .task-status {
+            font-size: 11px;
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+
+        .task-status.running {
+            background: var(--green-glow);
+            color: var(--green);
+        }
+
+        .task-status.queued {
+            background: rgba(234, 179, 8, 0.15);
+            color: var(--yellow);
+        }
+
+        .task-status.completed {
+            background: rgba(34, 197, 94, 0.1);
+            color: var(--green);
+        }
+
+        .task-status.failed {
+            background: rgba(239, 68, 68, 0.15);
+            color: var(--red);
+        }
+
+        /* ── Apps Registry ────────────────────────── */
+        .apps-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .apps-table th {
+            text-align: left;
+            font-size: 11px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            padding: 8px 12px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .apps-table td {
+            padding: 10px 12px;
+            font-size: 13px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+        }
+
+        .tier-badge {
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .tier-badge.CRITICAL {
+            background: rgba(239, 68, 68, 0.15);
+            color: var(--red);
+        }
+
+        .tier-badge.NORMAL {
+            background: rgba(59, 130, 246, 0.15);
+            color: var(--accent);
+        }
+
+        .tier-badge.BACKGROUND {
+            background: rgba(100, 116, 139, 0.15);
+            color: var(--text-muted);
+        }
+
+        /* ── Controls ────────────────────────────── */
+        .btn {
+            padding: 6px 14px;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.15s;
+            font-family: var(--font);
+        }
+
+        .btn:hover {
+            border-color: var(--accent);
+            background: var(--bg-card-hover);
+        }
+
+        .btn.danger {
+            border-color: rgba(239, 68, 68, 0.3);
+            color: var(--red);
+        }
+
+        .btn.danger:hover {
+            background: rgba(239, 68, 68, 0.1);
+        }
+
+        /* ── Event Log ───────────────────────────── */
+        .event-log {
+            max-height: 250px;
+            overflow-y: auto;
+            font-family: var(--mono);
+            font-size: 12px;
+            line-height: 1.8;
+        }
+
+        .event-log::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        .event-log::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 2px;
+        }
+
+        .event-entry {
+            display: flex;
+            gap: 8px;
+        }
+
+        .event-time {
+            color: var(--text-muted);
+            white-space: nowrap;
+        }
+
+        .event-type {
+            font-weight: 500;
+            white-space: nowrap;
+            min-width: 90px;
+        }
+
+        .event-type.node_joined {
+            color: var(--green);
+        }
+
+        .event-type.node_left {
+            color: var(--red);
+        }
+
+        .event-type.heartbeat {
+            color: var(--text-muted);
+        }
+
+        .event-type.task {
+            color: var(--accent);
+        }
+
+        .event-msg {
+            color: var(--text-secondary);
+        }
+
+        /* ── Empty State ─────────────────────────── */
+        .empty {
+            text-align: center;
+            padding: 32px;
+            color: var(--text-muted);
+            font-size: 13px;
+        }
+
+        /* ── Animations ──────────────────────────── */
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.5;
+            }
+        }
+
+        .pulse {
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(8px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .fade-in {
+            animation: fadeIn 0.3s ease;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Header -->
+    <div class="header">
+        <div class="header-left">
+            <div class="logo">⚡ LFM2.5 Mesh</div>
+            <span id="clusterBadge" class="cluster-badge offline">OFFLINE</span>
+        </div>
+        <div class="header-stats">
+            <div class="header-stat">
+                <span>Nodes</span>
+                <span class="value" id="nodeCount">0/0</span>
+            </div>
+            <div class="header-stat">
+                <span>Throughput</span>
+                <span class="value" id="totalTokS">0 tok/s</span>
+            </div>
+            <div class="header-stat">
+                <span>Tasks</span>
+                <span class="value" id="activeTasks">0</span>
+            </div>
+            <div class="header-stat">
+                <span>Apps</span>
+                <span class="value" id="appCount">0</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="dashboard">
+        <!-- Nodes Grid -->
+        <div class="card nodes-grid">
+            <div class="card-header">
+                <span class="card-title">🖥️ Cluster Nodes</span>
+                <button class="btn" onclick="rebalance()">⚖️ Rebalance</button>
+            </div>
+            <div class="card-body">
+                <div id="nodesContainer" class="nodes-container">
+                    <div class="empty">Connecting to mesh...</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Priority Lanes -->
+        <div class="card tasks-panel">
+            <div class="card-header">
+                <span class="card-title">📊 Task Queues</span>
+            </div>
+            <div class="card-body">
+                <div class="priority-lanes">
+                    <div class="lane critical">
+                        <div class="lane-header">
+                            <span class="lane-title">🔴 Critical (4×)</span>
+                            <span class="lane-count" id="criticalCount">0</span>
+                        </div>
+                        <div id="criticalTasks"></div>
+                    </div>
+                    <div class="lane normal">
+                        <div class="lane-header">
+                            <span class="lane-title">🔵 Normal (2×)</span>
+                            <span class="lane-count" id="normalCount">0</span>
+                        </div>
+                        <div id="normalTasks"></div>
+                    </div>
+                    <div class="lane background">
+                        <div class="lane-header">
+                            <span class="lane-title">⚪ Background (1×)</span>
+                            <span class="lane-count" id="backgroundCount">0</span>
+                        </div>
+                        <div id="backgroundTasks"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Apps Registry -->
+        <div class="card">
+            <div class="card-header">
+                <span class="card-title">📋 App Registry</span>
+            </div>
+            <div class="card-body">
+                <table class="apps-table" id="appsTable">
+                    <thead>
+                        <tr>
+                            <th>App</th>
+                            <th>Tier</th>
+                            <th>Tasks</th>
+                            <th>Tokens</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="appsBody">
+                        <tr>
+                            <td colspan="5" class="empty">No apps registered</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Event Log -->
+        <div class="card">
+            <div class="card-header">
+                <span class="card-title">📜 Event Log</span>
+                <button class="btn" onclick="clearLog()">Clear</button>
+            </div>
+            <div class="card-body">
+                <div id="eventLog" class="event-log">
+                    <div class="empty">Waiting for events...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ── State ────────────────────────────────────────────────────
+        let state = { nodes: {}, apps: {}, active_tasks: {}, cluster: {} };
+        let events = [];
+        const MAX_EVENTS = 100;
+        const MESH_URL = window.location.origin;
+
+        // ── SSE Connection ───────────────────────────────────────────
+        function connect() {
+            const evtSource = new EventSource(`${MESH_URL}/mesh/events`);
+
+            evtSource.addEventListener('init', (e) => {
+                state = JSON.parse(e.data);
+                renderAll();
+                addEvent('init', 'Connected to mesh');
+            });
+
+            evtSource.addEventListener('heartbeat', (e) => {
+                const node = JSON.parse(e.data);
+                if (state.nodes) state.nodes[node.node_id] = node;
+                renderNodes();
+                renderHeader();
+            });
+
+            evtSource.addEventListener('node_joined', (e) => {
+                const node = JSON.parse(e.data);
+                state.nodes[node.node_id] = node;
+                renderNodes();
+                renderHeader();
+                addEvent('node_joined', `${node.name} joined (${node.host}:${node.port})`);
+            });
+
+            evtSource.addEventListener('node_left', (e) => {
+                const data = JSON.parse(e.data);
+                delete state.nodes[data.node_id];
+                renderNodes();
+                renderHeader();
+                addEvent('node_left', `${data.name} left the mesh`);
+            });
+
+            evtSource.addEventListener('task_update', (e) => {
+                const task = JSON.parse(e.data);
+                if (task.status === 'completed' || task.status === 'failed') {
+                    delete state.active_tasks[task.task_id];
+                } else {
+                    state.active_tasks[task.task_id] = task;
+                }
+                renderTasks();
+                renderHeader();
+            });
+
+            evtSource.onerror = () => {
+                addEvent('error', 'Connection lost, reconnecting...');
+                document.getElementById('clusterBadge').className = 'cluster-badge offline';
+                document.getElementById('clusterBadge').textContent = 'OFFLINE';
+                setTimeout(connect, 3000);
+            };
+        }
+
+        // ── Render ────────────────────────────────────────────────────
+        function renderAll() {
+            renderHeader();
+            renderNodes();
+            renderTasks();
+            renderApps();
+        }
+
+        function renderHeader() {
+            const nodes = Object.values(state.nodes || {});
+            const healthy = nodes.filter(n => n.healthy).length;
+            const total = nodes.length;
+
+            document.getElementById('nodeCount').textContent = `${healthy}/${total}`;
+            document.getElementById('totalTokS').textContent =
+                `${nodes.reduce((s, n) => s + (n.avg_tok_s || 0), 0).toFixed(0)} tok/s`;
+            document.getElementById('activeTasks').textContent =
+                Object.keys(state.active_tasks || {}).length;
+            document.getElementById('appCount').textContent =
+                Object.keys(state.apps || {}).length;
+
+            const badge = document.getElementById('clusterBadge');
+            if (healthy === 0) {
+                badge.className = 'cluster-badge offline';
+                badge.textContent = 'OFFLINE';
+            } else if (healthy < total) {
+                badge.className = 'cluster-badge degraded';
+                badge.textContent = 'DEGRADED';
+            } else {
+                badge.className = 'cluster-badge healthy';
+                badge.textContent = 'HEALTHY';
+            }
+        }
+
+        function renderNodes() {
+            const container = document.getElementById('nodesContainer');
+            const nodes = Object.values(state.nodes || {});
+
+            if (!nodes.length) {
+                container.innerHTML = '<div class="empty">No nodes discovered</div>';
+                return;
+            }
+
+            container.innerHTML = nodes.map(n => {
+                const memPct = n.memory_total_gb > 0
+                    ? ((n.memory_used_gb / n.memory_total_gb) * 100).toFixed(0)
+                    : 0;
+                const classes = ['node-card', 'fade-in'];
+                if (!n.healthy) classes.push('unhealthy');
+                if (n.is_controller) classes.push('controller');
+
+                return `
+                <div class="${classes.join(' ')}">
+                    <div class="node-header">
+                        <div class="node-name">
+                            <span class="node-status ${n.healthy ? 'healthy' : 'unhealthy'}"></span>
+                            ${n.name}
+                            ${n.is_controller ? '<span class="crown">👑</span>' : ''}
+                        </div>
+                        <span class="node-id">${n.node_id}</span>
+                    </div>
+                    <div class="node-stats">
+                        <div class="node-stat">
+                            <span class="node-stat-label">CPU</span>
+                            <span class="node-stat-value">${(n.cpu_percent || 0).toFixed(0)}%</span>
+                            <div class="progress-bar">
+                                <div class="progress-fill cpu" style="width:${n.cpu_percent || 0}%"></div>
+                            </div>
+                        </div>
+                        <div class="node-stat">
+                            <span class="node-stat-label">Memory</span>
+                            <span class="node-stat-value">${(n.memory_used_gb || 0).toFixed(1)} / ${(n.memory_total_gb || 0).toFixed(0)} GB</span>
+                            <div class="progress-bar">
+                                <div class="progress-fill memory" style="width:${memPct}%"></div>
+                            </div>
+                        </div>
+                        <div class="node-stat">
+                            <span class="node-stat-label">Tasks</span>
+                            <span class="node-stat-value">${n.active_tasks || 0} active / ${n.total_tasks || 0} total</span>
+                        </div>
+                        <div class="node-stat">
+                            <span class="node-stat-label">Speed</span>
+                            <span class="node-stat-value">${(n.avg_tok_s || 0).toFixed(0)} tok/s</span>
+                        </div>
+                    </div>
+                    <div style="margin-top:10px; display:flex; gap:6px;">
+                        <button class="btn" onclick="drainNode('${n.node_id}')" ${n.healthy ? '' : 'disabled'}>Drain</button>
+                        ${n.last_error ? `<span style="font-size:11px;color:var(--red);line-height:28px;">${n.last_error}</span>` : ''}
+                    </div>
+                </div>
+            `;
+            }).join('');
+        }
+
+        function renderTasks() {
+            const tasks = Object.values(state.active_tasks || {});
+            const critical = tasks.filter(t => t.tier === 'CRITICAL');
+            const normal = tasks.filter(t => t.tier === 'NORMAL');
+            const background = tasks.filter(t => t.tier === 'BACKGROUND');
+
+            document.getElementById('criticalCount').textContent = critical.length;
+            document.getElementById('normalCount').textContent = normal.length;
+            document.getElementById('backgroundCount').textContent = background.length;
+
+            ['critical', 'normal', 'background'].forEach((tier, i) => {
+                const el = document.getElementById(`${tier}Tasks`);
+                const list = [critical, normal, background][i];
+                if (!list.length) {
+                    el.innerHTML = `<div class="empty" style="padding:12px">No ${tier} tasks</div>`;
+                    return;
+                }
+                el.innerHTML = list.map(t => `
+                <div class="task-item ${tier}">
+                    <div>
+                        <span class="task-id">${t.task_id}</span>
+                        <span style="margin-left:6px;color:var(--text-muted)">${t.task_type}</span>
+                    </div>
+                    <span class="task-status ${t.status}">${t.status}</span>
+                </div>
+            `).join('');
+            });
+        }
+
+        function renderApps() {
+            const apps = Object.values(state.apps || {});
+            const body = document.getElementById('appsBody');
+
+            if (!apps.length) {
+                body.innerHTML = '<tr><td colspan="5" class="empty">No apps registered</td></tr>';
+                return;
+            }
+
+            body.innerHTML = apps.map(a => `
+            <tr>
+                <td style="font-weight:500">${a.name}</td>
+                <td><span class="tier-badge ${a.tier}">${a.tier}</span></td>
+                <td style="font-family:var(--mono)">${a.active_tasks}/${a.total_tasks}</td>
+                <td style="font-family:var(--mono)">${(a.total_tokens || 0).toLocaleString()}</td>
+                <td>
+                    <button class="btn" onclick="changeTier('${a.app_id}', 1)">⬆️</button>
+                    <button class="btn" onclick="changeTier('${a.app_id}', 3)">⬇️</button>
+                </td>
+            </tr>
+        `).join('');
+        }
+
+        // ── Event Log ────────────────────────────────────────────────
+        function addEvent(type, message) {
+            const now = new Date().toLocaleTimeString();
+            events.unshift({ time: now, type, message });
+            if (events.length > MAX_EVENTS) events.pop();
+
+            const el = document.getElementById('eventLog');
+            el.innerHTML = events.map(e => `
+            <div class="event-entry">
+                <span class="event-time">${e.time}</span>
+                <span class="event-type ${e.type}">${e.type}</span>
+                <span class="event-msg">${e.message}</span>
+            </div>
+        `).join('');
+        }
+
+        function clearLog() {
+            events = [];
+            document.getElementById('eventLog').innerHTML = '<div class="empty">Log cleared</div>';
+        }
+
+        // ── Actions ──────────────────────────────────────────────────
+        async function drainNode(nodeId) {
+            if (!confirm('Drain this node? Active tasks will be migrated.')) return;
+            try {
+                const resp = await fetch(`${MESH_URL}/mesh/drain`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ node_id: nodeId })
+                });
+                const data = await resp.json();
+                addEvent('task', `Drain: ${data.status || data.error}`);
+            } catch (e) {
+                addEvent('error', `Drain failed: ${e.message}`);
+            }
+        }
+
+        async function rebalance() {
+            try {
+                const resp = await fetch(`${MESH_URL}/mesh/rebalance`, { method: 'POST' });
+                const data = await resp.json();
+                addEvent('task', `Rebalance: ${data.status || data.error}`);
+            } catch (e) {
+                addEvent('error', `Rebalance failed: ${e.message}`);
+            }
+        }
+
+        async function changeTier(appId, tier) {
+            try {
+                const resp = await fetch(`${MESH_URL}/mesh/set_tier`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ app_id: appId, tier })
+                });
+                const data = await resp.json();
+                addEvent('task', `Tier change: ${data.status || data.error}`);
+                // Refresh state
+                const st = await fetch(`${MESH_URL}/mesh/status`);
+                state = await st.json();
+                renderAll();
+            } catch (e) {
+                addEvent('error', `Tier change failed: ${e.message}`);
+            }
+        }
+
+        // ── Periodic Refresh ─────────────────────────────────────────
+        setInterval(async () => {
+            try {
+                const resp = await fetch(`${MESH_URL}/mesh/status`);
+                if (resp.ok) {
+                    state = await resp.json();
+                    renderAll();
+                }
+            } catch (e) { /* SSE handles real-time */ }
+        }, 10000);
+
+        // ── Init ─────────────────────────────────────────────────────
+        connect();
+    </script>
+</body>
+
+</html>
